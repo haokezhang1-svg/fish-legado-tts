@@ -116,22 +116,6 @@ def extract_text_from_path(path: str) -> str:
     return extract_text(tail.encode("utf-8", errors="ignore"), "application/json")
 
 
-import time
-LAST_REQUESTS = []
-
-def _record(method, path, headers, body=b""):
-    try:
-        LAST_REQUESTS.append({
-            "time": time.strftime("%H:%M:%S", time.localtime()),
-            "method": method,
-            "path": path[:500],
-            "content_type": headers.get("Content-Type") or "",
-            "has_auth": bool(headers.get("Authorization")),
-            "body": body[:300].decode("utf-8", errors="ignore"),
-        })
-        del LAST_REQUESTS[:-20]
-    except Exception:
-        pass
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
@@ -146,14 +130,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path == "/debug" or self.path.startswith("/debug?"):
-            if BRIDGE_TOKEN:
-                auth = self.headers.get("Authorization") or ""
-                if auth != f"Bearer {BRIDGE_TOKEN}":
-                    self._send_json(401, {"error": "需要正确的 BRIDGE_TOKEN"})
-                    return
-            self._send_json(200, {"requests": LAST_REQUESTS})
-            return
         if self.path in ("/", "/health"):
             self._send_json(200, {
                 "service": "fish-audio-legado-bridge",
@@ -172,7 +148,6 @@ class Handler(BaseHTTPRequestHandler):
                 if auth != f"Bearer {BRIDGE_TOKEN}":
                     self._send_json(401, {"error": "需要正确的 BRIDGE_TOKEN"})
                     return
-            _record("GET", self.path, self.headers, b"")
             from urllib.parse import urlparse, parse_qs
             q = parse_qs(urlparse(self.path).query)
             text = (q.get("text") or q.get("speakText") or [""])[0]
@@ -194,8 +169,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        _peek_len = int(self.headers.get("Content-Length") or 0)
-        _record("POST", self.path, self.headers, b"")
         if self.path == "/v1/audio/speech":
             # OpenAI 兼容接口：Legado“云引擎”走这个格式。
             # 请求：{"model": ..., "input": "...", "voice": ...}
@@ -251,16 +224,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def _synthesize(self, text, reference_id=None):
         reference_id = reference_id or REFERENCE_ID
-        try:
-            LAST_REQUESTS.append({
-                "time": time.strftime("%H:%M:%S", time.localtime()),
-                "synthesized_text": text[:120],
-                "text_len": len(text),
-                "voice": reference_id,
-            })
-            del LAST_REQUESTS[:-20]
-        except Exception:
-            pass
         if not API_KEY:
             self._send_json(500, {"error": "服务器没有设置 FISH_AUDIO_API_KEY 环境变量"})
             return
