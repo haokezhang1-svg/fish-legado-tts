@@ -104,11 +104,45 @@ class Handler(BaseHTTPRequestHandler):
                 "reference_id": REFERENCE_ID,
                 "api_key_configured": bool(API_KEY),
             })
+        elif self.path == "/tts" or self.path.startswith("/tts?") or self.path.startswith("/tts,"):
+            # Legado 音色页的试听按钮会用 GET 请求 /tts（不带正文）。
+            # 没有文本就合成一句默认试听，别再返回 404。
+            # 口令照样要校验，否则任何人都能用 GET 绕过口令花你的额度。
+            if BRIDGE_TOKEN:
+                auth = self.headers.get("Authorization") or ""
+                if auth != f"Bearer {BRIDGE_TOKEN}":
+                    self._send_json(401, {"error": "需要正确的 BRIDGE_TOKEN"})
+                    return
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            text = (q.get("text") or q.get("speakText") or ["这是一个测试"])[0]
+            self._synthesize(text)
         else:
             self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path != "/tts":
+        if self.path == "/v1/audio/speech":
+            # OpenAI 兼容接口：Legado“云引擎”走这个格式。
+            # 请求：{"model": ..., "input": "...", "voice": ...}
+            # 认证用 BRIDGE_TOKEN，model/voice 不校验，统一用环境变量里的音色。
+            if BRIDGE_TOKEN:
+                auth = self.headers.get("Authorization") or ""
+                if auth != f"Bearer {BRIDGE_TOKEN}":
+                    self._send_json(401, {"error": "需要正确的 BRIDGE_TOKEN"})
+                    return
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length > 0 else b""
+            try:
+                data = json.loads(body.decode("utf-8", errors="ignore") or "{}")
+            except json.JSONDecodeError:
+                data = {}
+            text = str(data.get("input") or data.get("text") or "")
+            if not text:
+                self._send_json(400, {"error": "没有收到要朗读的文本"})
+                return
+            self._synthesize(text)
+            return
+        if self.path != "/tts" and not self.path.startswith("/tts?") and not self.path.startswith("/tts,"):
             self._send_json(404, {"error": "not found, use POST /tts"})
             return
         if BRIDGE_TOKEN:
@@ -127,8 +161,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "没有收到要朗读的文本"})
             return
         if len(text) > 5000:
-            # Fish Audio 单次不宜太长，Legado 本来就是分段发的，
-            # 超长直接截断，避免超时和扣费失控。
+            text = text[:5000]
+        self._synthesize(text)
+        return
+
+    def _synthesize(self, text):
+        if not API_KEY:
+            self._send_json(500, {"error": "服务器没有设置 FISH_AUDIO_API_KEY 环境变量"})
+            return
+        if len(text) > 5000:
             text = text[:5000]
 
         payload = json.dumps({

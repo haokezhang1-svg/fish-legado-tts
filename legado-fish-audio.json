@@ -5,6 +5,6 @@
   "loginCheckJs": "",
   "loginUi": "",
   "loginUrl": "",
-  "header": "{\"Content-Type\": \"application/json\"}",
-  "url": "http://192.168.1.5:5000/tts,{\"text\":\"{{speakText}}\"}"
+  "header": "{\"Content-Type\": \"application/json\", \"Authorization\": \"Bearer 87098487c3f8c33c1cf4279faba599d0\"}",
+  "url": "https://web-production-43dc61c2.up.railway.app/tts,{\"text\":\"{{speakText}}\"}"
 }
