@@ -62,6 +62,28 @@ REFERENCE_ID = os.environ.get(
 MODEL = os.environ.get("FISH_AUDIO_MODEL", "s3-pro-free")
 BRIDGE_TOKEN = os.environ.get("BRIDGE_TOKEN", "")
 
+# 多音色：URL 里用 voice= 指定音色，可以是完整 reference_id，也可以是下面的短名字。
+#   ?text=...&voice=男主        用男主音色
+#   ?text=...&voice=8ce34d...   直接用 reference_id
+VOICE_ALIASES = {
+    "旁白": "8ce34d386ff2497f805003aeb4104b9c",   # 极品少御 · 林梓曦（女）
+    "林梓曦": "8ce34d386ff2497f805003aeb4104b9c",
+    "男主": "b4bdf5dc66004241a21ff2df165bf442",   # 影视解说（男，中年，口语化）
+    "男声": "b4bdf5dc66004241a21ff2df165bf442",
+    "女主": "7f92f8afb8ec43bf81429cc1c9199cb1",   # AD学姐（女，年轻御姐）
+    "女声": "7f92f8afb8ec43bf81429cc1c9199cb1",
+    "女配": "5c353fdb312f4888836a9a5680099ef0",   # 女大学生（女，年轻）
+    "御姐": "6ce7ea8ada884bf3889fa7c7fb206691",   # 御女茉莉（女）
+}
+
+
+def resolve_voice(value):
+    """把 voice 参数解析成 reference_id；空或未知就用默认音色。"""
+    if not value:
+        return REFERENCE_ID
+    value = str(value).strip()
+    return VOICE_ALIASES.get(value, value)
+
 
 def extract_text(body: bytes, content_type: str) -> str:
     """Legado 发来的 body 可能是 JSON，也可能是纯文本，都兼容。"""
@@ -166,7 +188,8 @@ class Handler(BaseHTTPRequestHandler):
                     text = extract_text(body, self.headers.get("Content-Type") or "")
             if not text:
                 text = "这是一个测试"
-            self._synthesize(text)
+            voice = (q.get("voice") or q.get("reference_id") or [""])[0]
+            self._synthesize(text, resolve_voice(voice))
         else:
             self._send_json(404, {"error": "not found"})
 
@@ -192,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
             if not text:
                 self._send_json(400, {"error": "没有收到要朗读的文本"})
                 return
-            self._synthesize(text)
+            self._synthesize(text, resolve_voice(str(data.get("voice") or "")))
             return
         if self.path != "/tts" and not self.path.startswith("/tts?") and not self.path.startswith("/tts,"):
             self._send_json(404, {"error": "not found, use POST /tts"})
@@ -216,15 +239,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         if len(text) > 5000:
             text = text[:5000]
-        self._synthesize(text)
+        voice = ""
+        try:
+            _d = json.loads(body.decode("utf-8", errors="ignore") or "{}")
+            if isinstance(_d, dict):
+                voice = str(_d.get("voice") or _d.get("reference_id") or "")
+        except json.JSONDecodeError:
+            pass
+        self._synthesize(text, resolve_voice(voice))
         return
 
-    def _synthesize(self, text):
+    def _synthesize(self, text, reference_id=None):
+        reference_id = reference_id or REFERENCE_ID
         try:
             LAST_REQUESTS.append({
                 "time": time.strftime("%H:%M:%S", time.localtime()),
                 "synthesized_text": text[:120],
                 "text_len": len(text),
+                "voice": reference_id,
             })
             del LAST_REQUESTS[:-20]
         except Exception:
@@ -237,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
 
         payload = json.dumps({
             "text": text,
-            "reference_id": REFERENCE_ID,
+            "reference_id": reference_id,
             "format": "mp3",
         }, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(
