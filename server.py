@@ -134,6 +134,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == "/v1/models" or self.path.startswith("/v1/models?"):
+            # 音色列表：id 用短名字（旁白/男主/...），朗读时 Legado 会把选中的 id
+            # 当 voice 发到 /v1/audio/speech，resolve_voice 再换成 reference_id。
+            # 不校验口令：音色名和 reference_id 本来就是公开的 Fish 音色库信息。
+            self._send_json(200, {
+                "object": "list",
+                "data": [
+                    {"id": name, "object": "model", "created": 0, "owned_by": "fish-audio"}
+                    for name in VOICE_ALIASES
+                ],
+            })
+            return
         if self.path in ("/", "/health"):
             self._send_json(200, {
                 "service": "fish-audio-legado-bridge",
