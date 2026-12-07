@@ -130,6 +130,14 @@ class Handler(BaseHTTPRequestHandler):
             if not text:
                 text = extract_text_from_path(self.path)
             if not text:
+                # Legado 有的版本朗读时用 GET 发请求，正文放在 GET 的 body 里。
+                # 之前 do_GET 根本不读 body，拿不到正文就只能 fallback 成试听句，
+                # 所以朗读一直在重复“这是一个测试”。
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > 0:
+                    body = self.rfile.read(length)
+                    text = extract_text(body, self.headers.get("Content-Type") or "")
+            if not text:
                 text = "这是一个测试"
             self._synthesize(text)
         else:
