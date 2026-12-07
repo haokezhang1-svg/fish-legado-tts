@@ -142,7 +142,10 @@ class Handler(BaseHTTPRequestHandler):
                 "object": "list",
                 "data": [
                     {"id": name, "object": "model", "created": 0, "owned_by": "fish-audio"}
-                    for name in VOICE_ALIASES
+                    for name in dict.fromkeys(
+                        n for n, r in VOICE_ALIASES.items()
+                        if list(VOICE_ALIASES.values()).index(r) == list(VOICE_ALIASES.keys()).index(n)
+                    )
                 ],
             })
             return
