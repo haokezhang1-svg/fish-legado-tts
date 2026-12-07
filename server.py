@@ -82,6 +82,14 @@ def extract_text(body: bytes, content_type: str) -> str:
     return text.strip()
 
 
+
+def extract_text_from_path(path: str) -> str:
+    """从 path 里取 Legado 可能拼在 URL 后的正文，例如 /tts,{"text":"..."}。"""
+    if "," not in path:
+        return ""
+    tail = path.split(",", 1)[1]
+    return extract_text(tail.encode("utf-8", errors="ignore"), "application/json")
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print(f"[{self.address_string()}] {fmt % args}")
@@ -115,7 +123,11 @@ class Handler(BaseHTTPRequestHandler):
                     return
             from urllib.parse import urlparse, parse_qs
             q = parse_qs(urlparse(self.path).query)
-            text = (q.get("text") or q.get("speakText") or ["这是一个测试"])[0]
+            text = (q.get("text") or q.get("speakText") or [""])[0]
+            if not text:
+                text = extract_text_from_path(self.path)
+            if not text:
+                text = "这是一个测试"
             self._synthesize(text)
         else:
             self._send_json(404, {"error": "not found"})
@@ -157,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length > 0 else b""
         text = extract_text(body, self.headers.get("Content-Type") or "")
+        if not text:
+            text = extract_text_from_path(self.path)
         if not text:
             self._send_json(400, {"error": "没有收到要朗读的文本"})
             return
