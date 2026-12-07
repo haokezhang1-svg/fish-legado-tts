@@ -87,7 +87,10 @@ def extract_text_from_path(path: str) -> str:
     """从 path 里取 Legado 可能拼在 URL 后的正文，例如 /tts,{"text":"..."}。"""
     if "," not in path:
         return ""
-    tail = path.split(",", 1)[1]
+    # URL 里的中文会被百分号编码（%E8%BF%99...），不先解码，
+    # Fish 会把 "%E8%BF%99" 当成字面字符逐个读出来，一段 9 个字的正文能读 20 秒。
+    from urllib.parse import unquote
+    tail = unquote(path.split(",", 1)[1])
     return extract_text(tail.encode("utf-8", errors="ignore"), "application/json")
 
 class Handler(BaseHTTPRequestHandler):
