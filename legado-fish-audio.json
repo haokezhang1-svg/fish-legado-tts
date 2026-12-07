@@ -1,0 +1,10 @@
+{
+  "name": "Fish Audio · 林梓曦",
+  "contentType": "audio/mpeg",
+  "id": 0,
+  "loginCheckJs": "",
+  "loginUi": "",
+  "loginUrl": "",
+  "header": "{\"Content-Type\": \"application/json\"}",
+  "url": "http://192.168.1.5:5000/tts,{\"text\":\"{{speakText}}\"}"
+}
